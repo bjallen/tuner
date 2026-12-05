@@ -99,3 +99,46 @@ struct RangeEdgeTests {
         #expect(read(26) == nil)
     }
 }
+
+@Suite("Per-instrument detection")
+struct PerInstrumentDetectionTests {
+    /// Rough timbres: clarinet is odd-harmonic dominant (especially chalumeau); trumpet is bright;
+    /// horn is dark with a strong fundamental; trombone/euphonium are covered above.
+    static func spectrum(_ i: Instrument) -> [Double] {
+        switch i {
+        case .clarinet: [1.0, 0.04, 0.75, 0.05, 0.5, 0.06, 0.3, 0.05, 0.15]
+        case .trumpet: [0.7, 1.0, 0.9, 0.8, 0.6, 0.45, 0.3, 0.2]
+        case .frenchHorn: [1.0, 0.6, 0.35, 0.2, 0.1]
+        case .trombone, .euphonium: [0.4, 0.8, 1.0, 0.6, 0.4, 0.2]
+        }
+    }
+
+    @Test("Notes across each instrument's range read correctly in a room", arguments: Instrument.allCases)
+    func acrossRange(_ i: Instrument) {
+        let math = PitchMath()
+        var misses: [String] = []
+        for midi in stride(from: i.concertRange.lowerBound, through: i.concertRange.upperBound, by: 2) {
+            let f = math.frequency(forMidi: Double(midi))
+            for seed in UInt64(0)..<3 {
+                let d = PitchDetector(sampleRate: 48_000, minFrequency: i.frequencyRange.lowerBound, maxFrequency: i.frequencyRange.upperBound)
+                let s = roomTone(f, harmonics: Self.spectrum(i), count: d.bufferSize + 4000, noise: 0.1, seed: seed)
+                guard let e = d.analyze(s), abs(1200 * log2(e.frequency / f)) < 15 else {
+                    misses.append("\(NoteName(midi: midi).text)#\(seed)")
+                    continue
+                }
+            }
+        }
+        #expect(misses.isEmpty, "\(i.name) misread: \(misses)")
+    }
+
+    @Test("Clarinet chalumeau (missing 2nd harmonic) is not read a twelfth high", arguments: [146.83, 174.61, 196.0, 233.08])
+    func clarinetLowRegister(f: Double) throws {
+        let r = Instrument.clarinet.frequencyRange
+        for seed in UInt64(0)..<8 {
+            let d = PitchDetector(sampleRate: 48_000, minFrequency: r.lowerBound, maxFrequency: r.upperBound)
+            let s = roomTone(f, harmonics: [0.8, 0.02, 1.0, 0.03, 0.6, 0.03, 0.35], count: d.bufferSize + 4000, noise: 0.05, seed: seed)
+            let e = try #require(d.analyze(s))
+            #expect(abs(1200 * log2(e.frequency / f)) < 15, "f=\(f) seed=\(seed) read ×\(e.frequency / f)")
+        }
+    }
+}

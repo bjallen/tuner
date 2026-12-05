@@ -47,6 +47,7 @@ final class AudioInput: @unchecked Sendable {
     private var nextSession = 0
 
     // Queue-confined.
+    private var frequencyRange: ClosedRange<Double> = 30...1500
     private var session = 0
     private var detector: PitchDetector?
     private var samples: [Float] = []
@@ -107,15 +108,23 @@ final class AudioInput: @unchecked Sendable {
         return session
     }
 
+    /// Pitch search range for the current instrument; the detector is rebuilt on next audio.
+    func setFrequencyRange(_ range: ClosedRange<Double>) {
+        queue.sync {
+            frequencyRange = range
+            detector = nil
+        }
+    }
+
     // MARK: Demo
 
     /// Feeds a scripted synthetic performance through the real analysis path.
     @MainActor
-    func startDemo(referenceA4: Double) -> Int {
+    func startDemo(referenceA4: Double, range: ClosedRange<Int>) -> Int {
         stop()
         let session = beginSession()
         let sampleRate = 48_000.0
-        queue.sync { demo = DemoPerformance(sampleRate: sampleRate, referenceA4: referenceA4) }
+        queue.sync { demo = DemoPerformance(sampleRate: sampleRate, referenceA4: referenceA4, range: range) }
 
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: Double(hop) / sampleRate, leeway: .milliseconds(2))
@@ -187,8 +196,10 @@ final class AudioInput: @unchecked Sendable {
 
     private func ingest(channels: [[Float]], sampleRate: Double, session: Int) {
         guard session == self.session, let first = channels.first, !first.isEmpty, sampleRate > 0 else { return }
-        if detector?.sampleRate != sampleRate {
-            detector = PitchDetector(sampleRate: sampleRate)
+        if detector == nil || detector?.sampleRate != sampleRate {
+            detector = PitchDetector(
+                sampleRate: sampleRate,
+                minFrequency: frequencyRange.lowerBound, maxFrequency: frequencyRange.upperBound)
             samples.removeAll(keepingCapacity: true)
             pending.removeAll(keepingCapacity: true)
         }
@@ -259,26 +270,36 @@ final class AudioInput: @unchecked Sendable {
 struct DemoPerformance {
     let sampleRate: Double
     let referenceA4: Double
+    /// The script, moved by octaves into the instrument's range.
+    private let script: [(Int, Double, Double)]
     private var phase = 0.0
     private var elapsed = 0.0
 
     /// (concert MIDI, settle offset in cents, seconds held). Gaps between notes are silent.
-    private static let script: [(Int, Double, Double)] = [
+    private static let baseScript: [(Int, Double, Double)] = [
         (46, 2, 3.0), (53, 3, 3.0), (58, -1, 3.0), (62, -13, 3.5), (65, 4, 3.0),
         (70, 1, 3.0), (60, -9, 3.0), (42, 16, 3.0), (66, 8, 2.5), (50, -3, 3.0),
     ]
     private static let gap = 0.45
 
-    init(sampleRate: Double, referenceA4: Double) {
+    init(sampleRate: Double, referenceA4: Double, range: ClosedRange<Int>) {
         self.sampleRate = sampleRate
         self.referenceA4 = referenceA4
+        // Keep clear of the extremes so every demo note is comfortably playable.
+        let low = range.lowerBound + 6, high = max(low, range.upperBound - 6)
+        script = Self.baseScript.map { note in
+            var m = note.0
+            while m < low { m += 12 }
+            while m > high { m -= 12 }
+            return (m, note.1, note.2)
+        }
     }
 
     mutating func next(count: Int) -> [Float] {
-        let total = Self.script.reduce(0) { $0 + $1.2 + Self.gap }
+        let total = script.reduce(0) { $0 + $1.2 + Self.gap }
         var t = elapsed.truncatingRemainder(dividingBy: total)
         elapsed += Double(count) / sampleRate
-        for (midi, offset, length) in Self.script {
+        for (midi, offset, length) in script {
             if t < length {
                 // Attack ~25¢ off, settling exponentially, plus slow wobble.
                 let settle = offset + (offset >= 0 ? -25 : 25) * exp(-t * 3)

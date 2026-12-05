@@ -6,13 +6,13 @@ struct ControlBar: View {
 
     var body: some View {
         HStack(spacing: 18) {
-            Picker("Notation", selection: $model.transposition) {
-                ForEach(Transposition.allCases) { Text($0.shortLabel).tag($0) }
+            Picker("Notation", selection: $model.notation) {
+                ForEach(model.instrument.notations) { Text($0.shortLabel).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(width: 170)
-            .help("Name notes in concert pitch (bass clef) or as written for treble-clef B♭ parts")
+            .help("Name notes in concert pitch or as written for your part")
 
             HStack(spacing: 6) {
                 Text("A4").foregroundStyle(Theme.dim)
@@ -112,13 +112,21 @@ struct HeaderBar: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
 
-            Picker("Valves", selection: $model.valveSystem) {
-                ForEach(ValveSystem.allCases) { Text($0.label).tag($0) }
+            Picker("Instrument", selection: $model.instrument) {
+                ForEach(Instrument.allCases) { Text($0.name).tag($0) }
             }
             .labelsHidden()
             .fixedSize()
             .font(.system(size: 12))
-            .help("Your instrument's valve layout — affects suggested fingerings and tendencies")
+            .help("Instrument: sets note names, fingering hints and the detection range. Valve and attachment options are in Settings (⌘,).")
+
+            Button {
+                model.showingSettings = true
+            } label: {
+                Image(systemName: "gearshape")
+            }
+            .buttonStyle(.borderless)
+            .help("Settings (⌘,)")
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)

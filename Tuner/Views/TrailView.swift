@@ -7,7 +7,7 @@ struct TrailView: View {
     var trail: [TrailPoint]
     var span: Double
     var tolerance: Double
-    var transposition: Transposition
+    var notation: Notation
 
     private let range = 50.0
 
@@ -53,7 +53,7 @@ struct TrailView: View {
                     }
                     let lx = x(first.time)
                     if lx > left - 10 {
-                        ctx.draw(Text(NoteName(midi: first.midi + transposition.semitones).text)
+                        ctx.draw(Text(notation.name(concertMidi: first.midi).text)
                                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                                     .foregroundStyle(Theme.brassLight),
                                  at: CGPoint(x: max(left + 2, lx), y: 4), anchor: .topLeading)

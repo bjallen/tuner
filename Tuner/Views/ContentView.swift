@@ -31,13 +31,13 @@ struct ContentView: View {
             VStack(spacing: 12) {
                 Card(title: "Pitch trail") {
                     TrailView(trail: model.trail, span: model.trailSpan, tolerance: model.tolerance,
-                              transposition: model.transposition)
+                              notation: model.notation)
                         .frame(height: 110)
                 }
                 Card(title: "Tendency map  ·  bars: you  ·  gold ticks: textbook") {
                     TendencyMapView(tracker: model.tendencies, currentMidi: model.reading?.midi,
-                                    valveSystem: model.valveSystem, tolerance: model.tolerance,
-                                    transposition: model.transposition)
+                                    instrument: model.instrument, setup: model.setup, tolerance: model.tolerance,
+                                    notation: model.notation)
                         .frame(height: 96)
                 }
             }
@@ -47,5 +47,8 @@ struct ContentView: View {
         }
         .background(Theme.background)
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $model.showingSettings) {
+            SettingsView(model: model)
+        }
     }
 }

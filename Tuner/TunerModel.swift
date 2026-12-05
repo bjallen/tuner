@@ -34,11 +34,28 @@ final class TunerModel {
             updateDrone()
         }
     }
-    var transposition: Transposition {
-        didSet { defaults.set(transposition.rawValue, forKey: Keys.transposition) }
+    /// Which instrument is being tuned. Switching starts a fresh session for it.
+    var instrument: Instrument {
+        didSet {
+            guard instrument != oldValue else { return }
+            if !launchOverride { defaults.set(instrument.rawValue, forKey: Keys.instrument) }
+            notation = Self.loadNotation(for: instrument, defaults)
+            setup = Self.loadSetup(for: instrument, defaults)
+            droneMidi = Self.droneDefault(for: instrument)
+            audio.setFrequencyRange(instrument.frequencyRange)
+            liveTendencies.reset()
+            tendencies = liveTendencies
+            // A new capture session, so frames already queued for the old instrument are dropped.
+            if status == .demo { startDemo() } else if isUsingMicrophone { startListening() } else { clearLive() }
+        }
     }
-    var valveSystem: ValveSystem {
-        didSet { defaults.set(valveSystem.rawValue, forKey: Keys.valves) }
+    /// Note naming for the current instrument (remembered per instrument).
+    var notation: Notation {
+        didSet { defaults.set(notation.id, forKey: Keys.notation(instrument)) }
+    }
+    /// Physical variant for the current instrument (remembered per instrument).
+    var setup: InstrumentSetup {
+        didSet { defaults.set(setup.rawValue, forKey: Keys.setup(instrument)) }
     }
     /// ± cents counted as "in tune".
     var tolerance: Double {
@@ -51,6 +68,12 @@ final class TunerModel {
             if isUsingMicrophone { startListening() }
         }
     }
+
+    /// Set while applying `--instrument`, so a one-off launch doesn't change the saved choice.
+    private var launchOverride = false
+
+    /// Whether the settings sheet is open.
+    var showingSettings = false
 
     // MARK: Drone
 
@@ -79,11 +102,11 @@ final class TunerModel {
     // MARK: Derived
 
     var fingering: Fingering? {
-        reading.flatMap { EuphoniumFingering.fingering(forConcertMidi: $0.midi, system: valveSystem) }
+        reading.flatMap { instrument.fingering(forConcertMidi: $0.midi, setup: setup) }
     }
 
     func writtenName(concertMidi: Int) -> NoteName {
-        NoteName(midi: concertMidi + transposition.semitones)
+        notation.name(concertMidi: concertMidi)
     }
 
     var isInTune: Bool {
@@ -101,21 +124,47 @@ final class TunerModel {
     private var activeSession = -1
 
     private enum Keys {
-        static let a4 = "referenceA4", transposition = "transposition", valves = "valveSystem"
+        static let a4 = "referenceA4", instrument = "instrument"
         static let tolerance = "tolerance", device = "inputDeviceUID"
+        static func notation(_ i: Instrument) -> String { "notation.\(i.rawValue)" }
+        static func setup(_ i: Instrument) -> String { "setup.\(i.rawValue)" }
+    }
+
+    private static func loadNotation(for i: Instrument, _ d: UserDefaults) -> Notation {
+        let id = d.string(forKey: Keys.notation(i))
+        return i.notations.first { $0.id == id } ?? i.notations[0]
+    }
+
+    private static func loadSetup(for i: Instrument, _ d: UserDefaults) -> InstrumentSetup {
+        let raw = d.string(forKey: Keys.setup(i))
+        return i.setups.first { $0.rawValue == raw } ?? i.setups[0]
+    }
+
+    /// The usual tuning note: written C (concert B♭) for B♭ instruments and euphonium/trombone,
+    /// written C4 (concert F3) for horn.
+    private static func droneDefault(for i: Instrument) -> Int {
+        switch i {
+        case .euphonium, .trombone: 46
+        case .trumpet, .clarinet: 58
+        case .frenchHorn: 53
+        }
     }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let a4 = min(450, max(430, defaults.object(forKey: Keys.a4) as? Double ?? 440))
         referenceA4 = a4
-        transposition = Transposition(rawValue: defaults.string(forKey: Keys.transposition) ?? "") ?? .concert
-        valveSystem = ValveSystem(rawValue: defaults.string(forKey: Keys.valves) ?? "") ?? .fourValveCompensating
+        let instrument = Instrument(rawValue: defaults.string(forKey: Keys.instrument) ?? "") ?? .euphonium
+        self.instrument = instrument
+        notation = Self.loadNotation(for: instrument, defaults)
+        setup = Self.loadSetup(for: instrument, defaults)
+        droneMidi = Self.droneDefault(for: instrument)
         tolerance = defaults.object(forKey: Keys.tolerance) as? Double ?? 5
         inputDeviceUID = defaults.string(forKey: Keys.device)
         stabilizer = PitchStabilizer(math: PitchMath(referenceA4: a4))
         tendencies.minimumSamples = 25
         liveTendencies.minimumSamples = 25
+        audio.setFrequencyRange(instrument.frequencyRange)
 
         audio.onFrame = { [weak self] frame in
             Task { @MainActor in self?.ingest(frame) }
@@ -147,6 +196,13 @@ final class TunerModel {
     /// Initial start: honours the `--demo` launch flag.
     func start() {
         refreshDevices()
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "--instrument"), i + 1 < args.count,
+           let chosen = Instrument(rawValue: args[i + 1]) {
+            launchOverride = true
+            instrument = chosen
+            launchOverride = false
+        }
         if ProcessInfo.processInfo.arguments.contains("--demo") {
             startDemo()
         } else {
@@ -194,7 +250,7 @@ final class TunerModel {
     }
 
     func startDemo() {
-        activeSession = audio.startDemo(referenceA4: referenceA4)
+        activeSession = audio.startDemo(referenceA4: referenceA4, range: instrument.concertRange)
         status = .demo
         clearLive()
     }

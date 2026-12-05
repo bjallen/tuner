@@ -26,8 +26,15 @@ struct TunerApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 840)
+        // Without this, a single Window scene alongside Settings isn't reliably opened at launch.
+        .defaultLaunchBehavior(.presented)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            // A Settings scene stops the single main Window opening at launch, so settings are a sheet.
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { model.showingSettings = true }
+                    .keyboardShortcut(",", modifiers: .command)
+            }
             CommandMenu("Tuner") {
                 Toggle("Drone", isOn: $model.droneOn)
                     .keyboardShortcut("d", modifiers: .command)

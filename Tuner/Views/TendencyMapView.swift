@@ -6,15 +6,16 @@ import TunerCore
 struct TendencyMapView: View {
     var tracker: TendencyTracker
     var currentMidi: Int?
-    var valveSystem: ValveSystem
+    var instrument: Instrument
+    var setup: InstrumentSetup
     var tolerance: Double
-    var transposition: Transposition
+    var notation: Notation
 
     private let scale = 30.0 // cents at full bar height
 
     var body: some View {
         GeometryReader { geo in
-            let notes = Array(EuphoniumFingering.rangeMidi)
+            let notes = Array(instrument.concertRange)
             let w = geo.size.width / Double(notes.count)
             HStack(spacing: 0) {
                 ForEach(notes, id: \.self) { midi in
@@ -28,8 +29,8 @@ struct TendencyMapView: View {
     @ViewBuilder
     private func column(midi: Int, height: Double) -> some View {
         let stat = tracker.stat(for: midi)
-        let fingering = EuphoniumFingering.fingering(forConcertMidi: midi, system: valveSystem)
-        let n = NoteName(midi: midi + transposition.semitones)
+        let fingering = instrument.fingering(forConcertMidi: midi, setup: setup)
+        let n = notation.name(concertMidi: midi)
         let barArea = height - 22
         let half = barArea / 2
         let isCurrent = midi == currentMidi
@@ -81,7 +82,7 @@ struct TendencyMapView: View {
 
     private func helpText(_ n: NoteName, stat: TendencyTracker.Stat?, fingering: Fingering?) -> String {
         var lines = [n.text]
-        if let fingering { lines.append("Fingering: \(fingering.label)") }
+        if let fingering { lines.append(fingering.label) }
         if let stat {
             lines.append(String(format: "You: %+.1f¢ avg (±%.1f, %d samples)", stat.mean, stat.stddev, stat.count))
         } else {

@@ -139,6 +139,25 @@ public final class PitchDetector {
         return PitchEstimate(frequency: frequency, clarity: clarity, levelDB: levelDB)
     }
 
+    /// Depth at the bottom of the parabola through the dip at `t`. High pitches have periods far
+    /// from whole samples, so the raw sample at the nearest lag can sit well above the true minimum
+    /// while a multiple that happens to land on a whole sample looks much deeper.
+    private func dipDepth(_ start: Int) -> Double {
+        // Settle on the raw difference function's own local minimum (a CMND minimum can sit a
+        // sample or two away), then take the parabola's bottom within ±½ sample of it.
+        var t = start
+        for _ in 0..<3 {
+            if t > 1, diff[t - 1] < diff[t] { t -= 1 } else if t + 2 < diff.count, diff[t + 1] < diff[t] { t += 1 } else { break }
+        }
+        guard t > 0, t + 1 < diff.count else { return diff[t] }
+        let a = diff[t - 1], b = diff[t], c = diff[t + 1]
+        let denom = a - 2 * b + c
+        guard denom > 0 else { return b }
+        let shift = max(-0.5, min(0.5, 0.5 * (a - c) / denom))
+        // Value of the fitted parabola at the clamped shift.
+        return max(0, b + 0.5 * (c - a) * shift + 0.5 * denom * shift * shift)
+    }
+
     /// Of `candidate`'s sub-multiples (candidate/2 … /5), the shortest whose raw-difference dip is
     /// about as deep as the candidate's. Raw difference is used because CMND favours long lags.
     private func shortestPeriodInFamily(_ candidate: Int) -> Int {
@@ -148,7 +167,7 @@ public final class PitchDetector {
             guard target - reach > tauMin else { continue }
             var loc = target - reach
             for t in (target - reach)...(target + reach) where diff[t] < diff[loc] { loc = t }
-            if diff[loc] <= diff[candidate] * 1.25, cmnd[loc] < 0.5 { return loc }
+            if dipDepth(loc) <= dipDepth(candidate) * 1.25, cmnd[loc] < 0.5 { return loc }
         }
         return candidate
     }
@@ -178,10 +197,11 @@ public final class PitchDetector {
             family.append((ratio, loc))
         }
         // Multiples clearly deeper than the candidate mean the candidate was a harmonic.
-        let deeper = family.filter { diff[$0.tau] < diff[candidate] * 0.5 && diff[candidate] - diff[$0.tau] > 0.03 * energy }
-        guard let deepest = deeper.map({ diff[$0.tau] }).min() else { return candidate }
+        let base = dipDepth(candidate)
+        let deeper = family.filter { dipDepth($0.tau) < base * 0.5 && base - dipDepth($0.tau) > 0.03 * energy }
+        guard let deepest = deeper.map({ dipDepth($0.tau) }).min() else { return candidate }
         // The true period is the shortest of those that are about as deep as the deepest
         // (2T, 3T… repeat T's dip, so prefer the smallest ratio).
-        return deeper.first { diff[$0.tau] <= deepest * 1.25 + 0.005 * energy }!.tau
+        return deeper.first { dipDepth($0.tau) <= deepest * 1.25 + 0.005 * energy }!.tau
     }
 }
