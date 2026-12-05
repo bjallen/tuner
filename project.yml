@@ -1,0 +1,46 @@
+name: Tuner
+options:
+  bundleIdPrefix: com.fourthvalve
+  deploymentTarget: { macOS: "15.0" }
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  TunerCore:
+    path: TunerCore
+targets:
+  Tuner:
+    type: application
+    platform: macOS
+    sources:
+      - Tuner
+      - path: AppIcon.icon
+    dependencies:
+      - package: TunerCore
+    info:
+      path: Tuner/Info.plist
+      properties:
+        CFBundleDisplayName: Tuner
+        CFBundleIconName: AppIcon
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSApplicationCategoryType: public.app-category.music
+        NSMicrophoneUsageDescription: Tuner listens to your euphonium to measure its pitch. Audio is analysed on your Mac and never recorded or sent anywhere.
+    entitlements:
+      path: Tuner/Tuner.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.device.audio-input: true
+        com.apple.security.files.downloads.read-write: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.fourthvalve.tuner
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic

@@ -1,0 +1,4 @@
+// Signing settings. Put your own team in Config/Local.xcconfig (gitignored), e.g.:
+//   DEVELOPMENT_TEAM = ABCDE12345
+// Without it, Xcode builds unsigned / "Sign to Run Locally".
+#include? "Local.xcconfig"
